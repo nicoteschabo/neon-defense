@@ -1,0 +1,144 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 50% -20%, #1b1040 0%, #0a0616 55%, #05030d 100%);
+  color: #e8f6ff;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  display: flex;
+  justify-content: center;
+  padding: 24px 12px;
+}
+
+#wrap { width: 980px; max-width: 100%; }
+
+header { text-align: center; margin-bottom: 14px; }
+
+h1 {
+  font-size: 34px;
+  letter-spacing: 6px;
+  color: #00f0ff;
+  text-shadow: 0 0 12px #00f0ff, 0 0 40px rgba(0, 240, 255, 0.55);
+}
+h1 span { color: #ff2bd6; text-shadow: 0 0 12px #ff2bd6, 0 0 40px rgba(255, 43, 214, 0.55); }
+
+.tagline {
+  margin-top: 4px;
+  color: #9db4d8;
+  letter-spacing: 2px;
+  font-size: 13px;
+  text-transform: uppercase;
+}
+
+#hud {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.stat {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.15) inset;
+}
+.stat.gold { color: #ffe600; text-shadow: 0 0 8px rgba(255, 230, 0, 0.7); }
+.stat.lives { color: #ff5d8f; text-shadow: 0 0 8px rgba(255, 93, 143, 0.7); }
+.stat.wave { color: #00f0ff; text-shadow: 0 0 8px rgba(0, 240, 255, 0.7); }
+
+#startWave {
+  margin-left: auto;
+  background: linear-gradient(180deg, #ff2bd6, #b3179b);
+  border: none;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 10px 22px;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 0 16px rgba(255, 43, 214, 0.6);
+  transition: transform 0.1s, box-shadow 0.2s;
+}
+#startWave:hover:not(:disabled) { transform: scale(1.05); box-shadow: 0 0 26px rgba(255, 43, 214, 0.9); }
+#startWave:disabled { opacity: 0.35; cursor: default; box-shadow: none; }
+
+#toolbar { display: flex; gap: 10px; margin-bottom: 10px; }
+
+.tower-btn {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  color: #cfe3ff;
+  padding: 8px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  font-size: 15px;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+.tower-btn small { font-size: 11px; color: #8fa5c8; }
+.tower-btn:hover { transform: translateY(-2px); }
+.tower-btn.selected[data-type="laser"] { border-color: #00f0ff; box-shadow: 0 0 14px rgba(0, 240, 255, 0.55); }
+.tower-btn.selected[data-type="glace"] { border-color: #b26bff; box-shadow: 0 0 14px rgba(178, 107, 255, 0.55); }
+.tower-btn.selected[data-type="canon"] { border-color: #ff9f1c; box-shadow: 0 0 14px rgba(255, 159, 28, 0.55); }
+
+#stage { position: relative; width: 960px; max-width: 100%; }
+
+canvas {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  box-shadow: 0 0 30px rgba(0, 240, 255, 0.25), 0 0 80px rgba(255, 43, 214, 0.12);
+  cursor: crosshair;
+  background: #0a0616;
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(5, 3, 13, 0.82);
+  border-radius: 12px;
+  backdrop-filter: blur(3px);
+}
+#overlay.hidden, .hidden { display: none !important; }
+
+#overlay-title {
+  font-size: 44px;
+  letter-spacing: 6px;
+  font-weight: 800;
+}
+#overlay-title.win { color: #ffe600; text-shadow: 0 0 18px #ffe600, 0 0 60px rgba(255, 230, 0, 0.6); }
+#overlay-title.lose { color: #ff5d8f; text-shadow: 0 0 18px #ff5d8f, 0 0 60px rgba(255, 93, 143, 0.6); }
+
+#overlay-sub { color: #9db4d8; letter-spacing: 2px; margin-bottom: 12px; }
+
+.overlay-btns { display: flex; gap: 12px; }
+.overlay-btns button {
+  background: linear-gradient(180deg, #00f0ff, #0891b2);
+  border: none;
+  color: #04121a;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 10px 24px;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.6);
+}
+#restartBtn { background: linear-gradient(180deg, #ff2bd6, #b3179b); color: #fff; box-shadow: 0 0 16px rgba(255, 43, 214, 0.6); }
+
+.hint { text-align: center; margin-top: 10px; color: #7d90b5; font-size: 13px; letter-spacing: 1px; }
