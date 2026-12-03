@@ -1,7 +1,12 @@
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const W = canvas.width;
-const H = canvas.height;
+const W = 960;
+const H = 600;
+
+const dpr = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = W * dpr;
+canvas.height = H * dpr;
+ctx.scale(dpr, dpr);
 
 const PATH_POINTS = [
   { x: -40, y: 100 }, { x: 180, y: 100 }, { x: 180, y: 320 },
@@ -54,7 +59,7 @@ const TOWER_TYPES = {
 const WIN_WAVE = 15;
 
 let gold, lives, wave;
-let towers, enemies, projectiles, particles, floaters;
+let towers, enemies, projectiles, particles, floaters, flashes;
 let selectedType = 'laser';
 let spawning = null;
 let waveActive = false;
@@ -72,6 +77,7 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlaySub = document.getElementById('overlay-sub');
 const continueBtn = document.getElementById('continueBtn');
 const restartBtn = document.getElementById('restartBtn');
+const banner = document.getElementById('banner');
 
 function reset() {
   gold = 150;
@@ -82,6 +88,7 @@ function reset() {
   projectiles = [];
   particles = [];
   floaters = [];
+  flashes = [];
   spawning = null;
   waveActive = false;
   gameOver = false;
@@ -99,12 +106,23 @@ function updateHud() {
   startBtn.disabled = waveActive || gameOver;
 }
 
+function showBanner(text) {
+  banner.textContent = text;
+  banner.classList.remove('hidden');
+  banner.style.animation = 'none';
+  void banner.offsetWidth;
+  banner.style.animation = '';
+  clearTimeout(showBanner._t);
+  showBanner._t = setTimeout(() => banner.classList.add('hidden'), 1600);
+}
+
 function startWave() {
   if (waveActive || gameOver) return;
   wave++;
   waveActive = true;
   const count = 5 + wave * 3;
   spawning = { queue: count, timer: 0, interval: Math.max(0.35, 1.1 - wave * 0.05) };
+  showBanner('VAGUE ' + wave);
   updateHud();
 }
 
@@ -154,13 +172,15 @@ function damageEnemy(e, dmg, type, now) {
   e.hp -= dmg;
   const t = TOWER_TYPES[type];
   if (t.slow > 0) e.slowUntil = now + t.slow;
-  if (e.hp <= 0) return true;
-  return false;
+  return e.hp <= 0;
 }
 
 function placeTower(x, y) {
   const t = TOWER_TYPES[selectedType];
-  if (gold < t.cost) return;
+  if (gold < t.cost) {
+    addFloater(x, y - 20, 'Pas assez d\'or !', '#ff5d8f');
+    return;
+  }
   if (x < 24 || x > W - 24 || y < 24 || y > H - 24) return;
   if (distToPath(x, y) < 48) return;
   for (const tw of towers) {
@@ -168,7 +188,8 @@ function placeTower(x, y) {
   }
   gold -= t.cost;
   towers.push({ x, y, type: selectedType, cd: 0, angle: 0 });
-  burst(x, y, t.color, 12, 90);
+  burst(x, y, t.color, 14, 100);
+  flashes.push({ x, y, r: 6, maxR: 40, life: 0, maxLife: 0.3, color: t.color });
   updateHud();
 }
 
@@ -221,14 +242,17 @@ function update(dt, now) {
       if (tw.cd <= 0) {
         tw.cd = 1 / t.rate;
         projectiles.push({
-          x: tw.x, y: tw.y,
+          x: tw.x + Math.cos(tw.angle) * 20,
+          y: tw.y + Math.sin(tw.angle) * 20,
+          px: tw.x, py: tw.y,
           target,
-          speed: 420,
+          speed: 460,
           damage: t.damage,
           type: tw.type,
           color: t.color,
           splash: t.splash
         });
+        flashes.push({ x: tw.x + Math.cos(tw.angle) * 22, y: tw.y + Math.sin(tw.angle) * 22, r: 4, maxR: 16, life: 0, maxLife: 0.12, color: t.color });
       }
     }
   }
@@ -236,17 +260,18 @@ function update(dt, now) {
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
     const tgt = p.target;
-    const tx = tgt ? tgt.x : p.lastX;
-    const ty = tgt ? tgt.y : p.lastY;
+    const tx = tgt && enemies.includes(tgt) ? tgt.x : p.lastX;
+    const ty = tgt && enemies.includes(tgt) ? tgt.y : p.lastY;
     if (tgt) { p.lastX = tgt.x; p.lastY = tgt.y; }
     const dx = tx - p.x;
     const dy = ty - p.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 8) {
+    if (dist < 9) {
       projectiles.splice(i, 1);
       if (tgt && enemies.includes(tgt)) {
         if (p.splash > 0) {
-          burst(tgt.x, tgt.y, p.color, 20, 180);
+          burst(tgt.x, tgt.y, p.color, 22, 190);
+          flashes.push({ x: tgt.x, y: tgt.y, r: 10, maxR: p.splash, life: 0, maxLife: 0.25, color: p.color });
           for (let j = enemies.length - 1; j >= 0; j--) {
             const e = enemies[j];
             if (Math.hypot(e.x - tgt.x, e.y - tgt.y) <= p.splash) {
@@ -254,7 +279,7 @@ function update(dt, now) {
             }
           }
         } else {
-          burst(tgt.x, tgt.y, p.color, 6, 90);
+          burst(tgt.x, tgt.y, p.color, 7, 100);
           if (damageEnemy(tgt, p.damage, p.type, now)) {
             const idx = enemies.indexOf(tgt);
             if (idx !== -1) killEnemy(tgt, idx);
@@ -263,6 +288,8 @@ function update(dt, now) {
       }
       continue;
     }
+    p.px = p.x;
+    p.py = p.y;
     p.x += (dx / dist) * p.speed * dt;
     p.y += (dy / dist) * p.speed * dt;
   }
@@ -277,6 +304,13 @@ function update(dt, now) {
     if (pt.life >= pt.maxLife) particles.splice(i, 1);
   }
 
+  for (let i = flashes.length - 1; i >= 0; i--) {
+    const f = flashes[i];
+    f.life += dt;
+    f.r = f.maxR * (f.life / f.maxLife);
+    if (f.life >= f.maxLife) flashes.splice(i, 1);
+  }
+
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i];
     f.life += dt;
@@ -288,8 +322,9 @@ function update(dt, now) {
 
   if (waveActive && !spawning && enemies.length === 0) {
     waveActive = false;
-    gold += 20 + wave * 2;
-    addFloater(W / 2, 60, 'Vague ' + wave + ' nettoyée ! +' + (20 + wave * 2) + ' or', '#00f0ff');
+    const bonus = 20 + wave * 2;
+    gold += bonus;
+    addFloater(W / 2, 60, 'Vague ' + wave + ' nettoyée ! +' + bonus + ' or', '#00f0ff');
     updateHud();
     if (wave >= WIN_WAVE && !victoryShown) {
       victoryShown = true;
@@ -310,56 +345,100 @@ function endGame(win) {
   updateHud();
 }
 
-function drawPath() {
+function buildPath2D() {
   const p = new Path2D();
   p.moveTo(PATH_POINTS[0].x, PATH_POINTS[0].y);
   for (let i = 1; i < PATH_POINTS.length; i++) p.lineTo(PATH_POINTS[i].x, PATH_POINTS[i].y);
-
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#0d0722';
-  ctx.lineWidth = 52;
-  ctx.stroke(p);
-  ctx.strokeStyle = '#1c1040';
-  ctx.lineWidth = 44;
-  ctx.stroke(p);
-  ctx.strokeStyle = 'rgba(0, 240, 255, 0.35)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([14, 18]);
-  ctx.stroke(p);
-  ctx.setLineDash([]);
+  return p;
 }
+const path2d = buildPath2D();
 
 function drawBackground(now) {
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#0d0824');
+  g.addColorStop(0, '#120a30');
+  g.addColorStop(0.45, '#0d0824');
   g.addColorStop(1, '#070412');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  ctx.strokeStyle = 'rgba(120, 80, 255, 0.10)';
+  const sunPulse = 1 + Math.sin(now * 2) * 0.03;
+  const sunR = 120 * sunPulse;
+  const sun = ctx.createRadialGradient(W / 2, 100, 10, W / 2, 100, sunR);
+  sun.addColorStop(0, 'rgba(255, 120, 220, 0.5)');
+  sun.addColorStop(0.5, 'rgba(255, 43, 214, 0.25)');
+  sun.addColorStop(1, 'rgba(255, 43, 214, 0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, W, 260);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(W / 2, 100, 62 * sunPulse, 0, Math.PI * 2);
+  ctx.clip();
+  const sg = ctx.createLinearGradient(0, 40, 0, 165);
+  sg.addColorStop(0, '#ffe600');
+  sg.addColorStop(1, '#ff2bd6');
+  ctx.fillStyle = sg;
+  ctx.fillRect(W / 2 - 80, 40, 160, 130);
+  ctx.fillStyle = '#0d0824';
+  const stripeH = 3;
+  const gap = 9;
+  for (let i = 0; i < 6; i++) {
+    const y = 92 + i * (stripeH + gap) + (now * 12) % (stripeH + gap);
+    ctx.fillRect(W / 2 - 80, y, 160, stripeH);
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(140, 90, 255, 0.13)';
   ctx.lineWidth = 1;
-  for (let x = 0; x <= W; x += 40) {
+  const gridSpacing = 40;
+  const offset = (now * 30) % gridSpacing;
+  for (let x = 0; x <= W; x += gridSpacing) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
   }
-  for (let y = 0; y <= H; y += 40) {
+  for (let y = -gridSpacing + offset; y <= H; y += gridSpacing) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  const sun = ctx.createRadialGradient(W / 2, 90, 10, W / 2, 90, 130);
-  sun.addColorStop(0, 'rgba(255, 43, 214, 0.35)');
-  sun.addColorStop(1, 'rgba(255, 43, 214, 0)');
-  ctx.fillStyle = sun;
-  ctx.fillRect(0, 0, W, 220);
+  const vg = ctx.createRadialGradient(W / 2, H / 2, H / 3, W / 2, H / 2, H);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawPath(now) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#0d0722';
+  ctx.lineWidth = 54;
+  ctx.stroke(path2d);
+  ctx.strokeStyle = '#1e1145';
+  ctx.lineWidth = 46;
+  ctx.stroke(path2d);
+  ctx.strokeStyle = 'rgba(0, 240, 255, 0.5)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([16, 20]);
+  ctx.lineDashOffset = -now * 60;
+  ctx.stroke(path2d);
+  ctx.setLineDash([]);
 }
 
 function drawTower(tw, now) {
   const t = TOWER_TYPES[tw.type];
   ctx.save();
+  ctx.translate(tw.x, tw.y);
   ctx.shadowColor = t.color;
-  ctx.shadowBlur = 18;
-  ctx.fillStyle = 'rgba(10, 6, 22, 0.9)';
-  ctx.beginPath(); ctx.arc(tw.x, tw.y, 18, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 20;
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.92)';
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i - Math.PI / 2;
+    const px = Math.cos(a) * 19;
+    const py = Math.sin(a) * 19;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
   ctx.strokeStyle = t.color;
   ctx.lineWidth = 2.5;
   ctx.stroke();
@@ -367,37 +446,45 @@ function drawTower(tw, now) {
   ctx.rotate(tw.angle);
   ctx.fillStyle = t.color;
   ctx.beginPath();
-  ctx.moveTo(20, 0);
-  ctx.lineTo(6, -7);
-  ctx.lineTo(6, 7);
+  ctx.moveTo(22, 0);
+  ctx.lineTo(7, -8);
+  ctx.lineTo(7, 8);
   ctx.closePath();
   ctx.fill();
   ctx.rotate(-tw.angle);
 
-  const pulse = 5 + Math.sin(now * 4 + tw.x) * 1.5;
+  const pulse = 5.5 + Math.sin(now * 4 + tw.x) * 1.6;
+  ctx.shadowBlur = 14;
   ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(tw.x, tw.y, pulse, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, pulse, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
-function drawEnemy(e) {
-  const col = `hsl(${e.hue}, 100%, ${e.slowed ? 75 : 60}%)`;
+function drawEnemy(e, now) {
+  const col = `hsl(${e.hue}, 100%, ${e.slowed ? 78 : 62}%)`;
   ctx.save();
   ctx.shadowColor = col;
-  ctx.shadowBlur = 16;
+  ctx.shadowBlur = 18;
   const g = ctx.createRadialGradient(e.x - 3, e.y - 3, 2, e.x, e.y, e.r);
   g.addColorStop(0, '#ffffff');
   g.addColorStop(0.4, col);
   g.addColorStop(1, `hsl(${e.hue}, 90%, 30%)`);
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill();
+
+  const ring = e.r + 4 + Math.sin(now * 6 + e.d) * 2;
+  ctx.strokeStyle = col;
+  ctx.globalAlpha = 0.6;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(e.x, e.y, ring, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = 1;
   ctx.restore();
 
   const bw = e.r * 2;
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(e.x - bw / 2, e.y - e.r - 9, bw, 4);
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+  ctx.fillRect(e.x - bw / 2, e.y - e.r - 10, bw, 4.5);
   ctx.fillStyle = e.hp / e.maxHp > 0.4 ? '#00f0ff' : '#ff5d8f';
-  ctx.fillRect(e.x - bw / 2, e.y - e.r - 9, bw * Math.max(0, e.hp / e.maxHp), 4);
+  ctx.fillRect(e.x - bw / 2, e.y - e.r - 10, bw * Math.max(0, e.hp / e.maxHp), 4.5);
 }
 
 function draw(now) {
@@ -407,19 +494,27 @@ function draw(now) {
   }
 
   drawBackground(now);
-  drawPath();
+  drawPath(now);
 
   const t = TOWER_TYPES[selectedType];
   if (!gameOver && mouse.x >= 0 && distToPath(mouse.x, mouse.y) >= 48) {
-    ctx.fillStyle = 'rgba(0, 240, 255, 0.08)';
-    ctx.strokeStyle = 'rgba(0, 240, 255, 0.4)';
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.07)';
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(mouse.x, mouse.y, t.range, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = t.color;
-    ctx.globalAlpha = 0.6;
-    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 19, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
   }
+
+  for (const f of flashes) {
+    ctx.globalAlpha = 1 - f.life / f.maxLife;
+    ctx.strokeStyle = f.color;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 
   for (const tw of towers) drawTower(tw, now);
 
@@ -427,15 +522,16 @@ function draw(now) {
     ctx.save();
     ctx.strokeStyle = p.color;
     ctx.shadowColor = p.color;
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 12;
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y); ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
-  for (const e of enemies) drawEnemy(e);
+  for (const e of enemies) drawEnemy(e, now);
 
   for (const pt of particles) {
     ctx.globalAlpha = 1 - pt.life / pt.maxLife;
@@ -444,33 +540,43 @@ function draw(now) {
   }
   ctx.globalAlpha = 1;
 
-  ctx.font = 'bold 14px "Segoe UI", Arial, sans-serif';
+  ctx.font = 'bold 15px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
   for (const f of floaters) {
     ctx.globalAlpha = 1 - f.life;
     ctx.fillStyle = f.color;
+    ctx.shadowColor = f.color;
+    ctx.shadowBlur = 8;
     ctx.fillText(f.text, f.x, f.y);
   }
   ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
 
   ctx.restore();
 }
 
-canvas.addEventListener('click', (e) => {
+function canvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (W / rect.width),
+    y: (e.clientY - rect.top) * (H / rect.height)
+  };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
   if (gameOver) return;
-  const rect = canvas.getBoundingClientRect();
-  const x = (e.clientX - rect.left) * (W / rect.width);
-  const y = (e.clientY - rect.top) * (H / rect.height);
-  placeTower(x, y);
+  e.preventDefault();
+  const p = canvasPos(e);
+  placeTower(p.x, p.y);
 });
 
-canvas.addEventListener('mousemove', (e) => {
-  const rect = canvas.getBoundingClientRect();
-  mouse.x = (e.clientX - rect.left) * (W / rect.width);
-  mouse.y = (e.clientY - rect.top) * (H / rect.height);
+canvas.addEventListener('pointermove', (e) => {
+  const p = canvasPos(e);
+  mouse.x = p.x;
+  mouse.y = p.y;
 });
 
-canvas.addEventListener('mouseleave', () => { mouse.x = -100; mouse.y = -100; });
+canvas.addEventListener('pointerleave', () => { mouse.x = -100; mouse.y = -100; });
 
 document.querySelectorAll('.tower-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
